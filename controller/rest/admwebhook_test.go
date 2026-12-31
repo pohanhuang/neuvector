@@ -4,10 +4,31 @@ import (
 	"testing"
 
 	nvsysadmission "github.com/neuvector/neuvector/controller/nvk8sapi/nvvalidatewebhookcfg/admission"
+	"github.com/neuvector/neuvector/controller/resource"
 	"github.com/neuvector/neuvector/share/utils"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func TestParsePodStrictGroupsNeedsKubeletSupport(t *testing.T) {
+	defer resource.SetK8sVersion("0.0")
+	strict := corev1.SupplementalGroupsPolicyStrict
+	pod := &corev1.PodSpec{
+		SecurityContext: &corev1.PodSecurityContext{SupplementalGroupsPolicy: &strict},
+		Containers:      []corev1.Container{{Name: "c", Image: "alpine:3.22"}},
+	}
+	// Before v1.36 a supported kubelet may be old enough to silently merge image groups.
+	for version, want := range map[string]bool{"1.35": false, "1.36": true} {
+		resource.SetK8sVersion(version)
+		containers, err := parsePodSpec(&metav1.ObjectMeta{}, pod, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := containers[idxContainers][0].StrictSupplementalGroups; got != want {
+			t.Fatalf("k8s %s: strict = %v, want %v", version, got, want)
+		}
+	}
+}
 
 func TestParsePodGroupOverrides(t *testing.T) {
 	podGID, overridesGID, fsGroup := int64(1000), int64(0), int64(2000)
