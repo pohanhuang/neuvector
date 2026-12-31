@@ -86,6 +86,7 @@ var critDisplayName map[string]string = map[string]string{
 	share.CriteriaKeyImageScanned:                  "image scanned",
 	share.CriteriaKeyRunAsPrivileged:               "run as privileged",
 	share.CriteriaKeyRunAsRoot:                     "run as root",
+	share.CriteriaKeyRunsWithGroupIDZero:           "runs with group ID 0 or startup groups cannot be verified",
 	share.CriteriaKeyImageCompliance:               "image compliance violations",
 	share.CriteriaKeyEnvVarSecrets:                 "environment variables with secrets",
 	share.CriteriaKeyImageNoOS:                     "image without OS information",
@@ -1397,12 +1398,19 @@ func isAdmissionRuleMet(admResObject *nvsysadmission.AdmResObject, c *nvsysadmis
 		}
 	}
 
-	for _, crt := range criteria {
-		if c.Type == nvsysadmission.K8SEphemeralContainer || c.Type == nvsysadmission.K8sInitContainer {
-			if crt.Name != share.CriteriaKeyHasPssViolation {
-				// don't check non-pss criteria for ephemeral or init containers
-				continue
+	checkInitOrEphemeral := false
+	if c.Type == nvsysadmission.K8SEphemeralContainer || c.Type == nvsysadmission.K8sInitContainer {
+		for _, crt := range criteria {
+			if crt.Name == share.CriteriaKeyRunsWithGroupIDZero {
+				checkInitOrEphemeral = true
+				break
 			}
+		}
+	}
+	for _, crt := range criteria {
+		if (c.Type == nvsysadmission.K8SEphemeralContainer || c.Type == nvsysadmission.K8sInitContainer) &&
+			!checkInitOrEphemeral && crt.Name != share.CriteriaKeyHasPssViolation {
+			continue
 		}
 
 		// only handle predefined criteria
@@ -1481,6 +1489,8 @@ func isAdmissionRuleMet(admResObject *nvsysadmission.AdmResObject, c *nvsysadmis
 			met, positive = isStringCriterionMet(crt, strconv.FormatBool(c.Privileged))
 		case share.CriteriaKeyRunAsRoot:
 			met, positive = isStringCriterionMet(crt, strconv.FormatBool((c.RunAsUser == 0) || (c.RunAsUser == -1 && scannedImage.RunAsRoot)))
+		case share.CriteriaKeyRunsWithGroupIDZero:
+			met, positive = crt.Op == share.CriteriaOpEqual && crt.Value == "true" && groupIDZero(c, scannedImage) != "", true
 		case share.CriteriaKeyAllowPrivEscalation:
 			met, positive = isStringCriterionMet(crt, strconv.FormatBool(c.AllowPrivilegeEscalation))
 		case share.CriteriaKeyMountVolumes:
@@ -2526,6 +2536,8 @@ func fillDenyMessageFromRule(c *nvsysadmission.AdmContainerInfo, rule *share.CLU
 
 	for _, crt := range rule.Criteria {
 		switch crt.Name {
+		case share.CriteriaKeyRunsWithGroupIDZero:
+			message = groupIDZero(c, scannedImage)
 		case share.CriteriaKeyImageCompliance:
 			found := scannedImage.SecretsCnt > 0 || scannedImage.SetIDPermCnt > 0
 			if found {

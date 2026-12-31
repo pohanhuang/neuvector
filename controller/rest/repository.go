@@ -311,6 +311,9 @@ func handlerScanRepositorySubmit(w http.ResponseWriter, r *http.Request, ps http
 	}
 
 	result := data.Result
+	// Uploaded CI scan reports are not evidence of verified startup identity.
+	// Only results returned by the managed scanner RPC may carry this evidence.
+	result.ImageGroupIdentity = nil
 
 	// Sanity check
 	if result.ImageID == "" || result.Digest == "" || result.Repository == "" || result.Tag == "" {

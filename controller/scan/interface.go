@@ -232,6 +232,7 @@ func GetScannedImageSummary(reqImgRegistry utils.Set, reqImgRepo, reqImgTag stri
 			Scanned:             true,
 			Signed:              false, // scanned.Signed, // [2019.Apr] set as false until we can accurately tell it
 			RunAsRoot:           s.summary.RunAsRoot,
+			ImageGroupIdentity:  s.summary.ImageGroupIdentity,
 			EnvVars:             make(map[string]string, len(s.cache.envs)),
 			Labels:              make(map[string]string, len(s.cache.labels)),
 			SecretsCnt:          len(s.cache.secrets),
@@ -370,6 +371,9 @@ func (m *scanMethod) StoreRepoScanResult(result *share.ScanResult) error {
 		sum.Verifiers = result.SignatureInfo.Verifiers
 	}
 	sum.RunAsRoot, _, _ = scanUtils.ParseImageCmds(result.Cmds)
+	if result.Error == share.ScanErrorCode_ScanErrNone {
+		sum.ImageGroupIdentity = result.ImageGroupIdentity
+	}
 	rs.summary[result.ImageID] = sum
 
 	report := share.CLUSScanReport{

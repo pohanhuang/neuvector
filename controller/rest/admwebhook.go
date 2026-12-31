@@ -275,6 +275,14 @@ func parsePodSpec(objectMeta *metav1.ObjectMeta, spec *corev1.PodSpec, isEphemer
 	reqContainers := [3][]corev1.Container{nil, nil, nil}
 	vols := make(map[string]string, len(spec.Volumes))
 	appArmorProfilesByContainer := getAppArmorProfilesByContainer(objectMeta.Annotations)
+	strictGroups := false
+	if spec.SecurityContext != nil && spec.SecurityContext.SupplementalGroupsPolicy != nil &&
+		*spec.SecurityContext.SupplementalGroupsPolicy == corev1.SupplementalGroupsPolicyStrict {
+		// v1.33 kubelets reject Strict on unsupported runtimes; older kubelets can
+		// fall back to Merge. In supported skew, a v1.36 API server requires v1.33+ kubelets.
+		major, minor := resource.GetK8sVersion()
+		strictGroups = major > 1 || (major == 1 && minor >= 36)
+	}
 	if isEphemeralRequest {
 		if len(spec.EphemeralContainers) > 0 {
 			reqContainers[idxEphemeralContainers] = []corev1.Container{corev1.Container(spec.EphemeralContainers[len(spec.EphemeralContainers)-1].EphemeralContainerCommon)}
@@ -462,11 +470,21 @@ func parsePodSpec(objectMeta *metav1.ObjectMeta, spec *corev1.PodSpec, isEphemer
 				}
 			}
 
-			if spec.SecurityContext != nil && spec.SecurityContext.RunAsUser != nil {
-				admContainerInfo.RunAsUser = *spec.SecurityContext.RunAsUser
+			admContainerInfo.StrictSupplementalGroups = strictGroups
+			admContainerInfo.Windows = spec.OS != nil && spec.OS.Name == corev1.Windows
+			if spec.SecurityContext != nil {
+				if spec.SecurityContext.RunAsUser != nil {
+					admContainerInfo.RunAsUser = *spec.SecurityContext.RunAsUser
+				}
+				admContainerInfo.RunAsGroup = spec.SecurityContext.RunAsGroup
+				admContainerInfo.FSGroup = spec.SecurityContext.FSGroup
+				admContainerInfo.SupplementalGroups = spec.SecurityContext.SupplementalGroups
 			}
 
 			if c.SecurityContext != nil { // c.SecurityContext is type SecurityContext
+				if c.SecurityContext.RunAsGroup != nil {
+					admContainerInfo.RunAsGroup = c.SecurityContext.RunAsGroup
+				}
 				if c.SecurityContext.Privileged != nil {
 					admContainerInfo.Privileged = *c.SecurityContext.Privileged
 					if *c.SecurityContext.Privileged {

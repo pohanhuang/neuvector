@@ -5,6 +5,8 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/protoadapt"
 
 	"github.com/neuvector/neuvector/controller/common"
 	"github.com/neuvector/neuvector/controller/kv"
@@ -90,11 +92,16 @@ func TestLocalRepoScan(t *testing.T) {
 	smd = &scanMethod{mutexLog: log.New(), scanLog: log.New()}
 	newRepoScanRegistry(common.RegistryRepoScanName)
 
-	// Store scan result
-	err := smd.StoreRepoScanResult(&sr1)
-	if err != nil {
-		t.Errorf("Failed to store result: %+v", err)
+	// Send a populated optional field over the same wire format as the scanner RPC.
+	image := sr1
+	image.ImageGroupIdentity = &share.ImageGroupIdentity{
+		ManifestDigest: sr1.Digest, ConfigUser: "node", RootGroupMembers: []string{"node"},
 	}
+	wire, err := proto.Marshal(protoadapt.MessageV2Of(&image))
+	require.NoError(t, err)
+	var fromScanner share.ScanResult
+	require.NoError(t, proto.Unmarshal(wire, protoadapt.MessageV2Of(&fromScanner)))
+	require.NoError(t, smd.StoreRepoScanResult(&fromScanner))
 
 	// retrieve sum from mock cluster helper
 	key := share.CLUSRegistryImageStateKey(common.RegistryRepoScanName, sr1.ImageID)
@@ -129,6 +136,7 @@ func TestLocalRepoScan(t *testing.T) {
 	if admSum[0].ImageID != sr1.ImageID {
 		t.Errorf("Incorrect scanned image summary id: %+v", admSum[0].ImageID)
 	}
+	require.Equal(t, image.ImageGroupIdentity, admSum[0].ImageGroupIdentity)
 
 	// Store another result, same name different ID
 	require.NoError(t, smd.StoreRepoScanResult(&sr2))
@@ -153,6 +161,7 @@ func TestLocalRepoScan(t *testing.T) {
 	if admSum[0].ImageID != sr2.ImageID {
 		t.Errorf("Incorrect scanned image summary id: %+v", admSum[0].ImageID)
 	}
+	require.Nil(t, admSum[0].ImageGroupIdentity, "old scanner results must not inherit identity from another digest")
 
 	// Get old image summary by digest
 	regs = utils.NewSet("https://dockerhub.com")

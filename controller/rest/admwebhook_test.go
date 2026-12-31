@@ -1,11 +1,37 @@
 package rest
 
 import (
+	"testing"
+
 	nvsysadmission "github.com/neuvector/neuvector/controller/nvk8sapi/nvvalidatewebhookcfg/admission"
 	"github.com/neuvector/neuvector/share/utils"
-
-	"testing"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func TestParsePodGroupOverrides(t *testing.T) {
+	podGID, overridesGID, fsGroup := int64(1000), int64(0), int64(2000)
+	pod := &corev1.PodSpec{
+		SecurityContext: &corev1.PodSecurityContext{
+			RunAsGroup: &podGID, FSGroup: &fsGroup, SupplementalGroups: []int64{3000},
+		},
+		Containers: []corev1.Container{
+			{Name: "default", Image: "alpine:3.22"},
+			{Name: "override", Image: "alpine:3.22", SecurityContext: &corev1.SecurityContext{RunAsGroup: &overridesGID}},
+		},
+	}
+	containers, err := parsePodSpec(&metav1.ObjectMeta{}, pod, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, wantGID := range []int64{1000, 0} {
+		c := containers[idxContainers][i]
+		if c.RunAsGroup == nil || *c.RunAsGroup != wantGID || c.FSGroup == nil || *c.FSGroup != 2000 ||
+			len(c.SupplementalGroups) != 1 || c.SupplementalGroups[0] != 3000 {
+			t.Fatalf("container %s did not inherit or override pod groups as expected: %+v", c.Name, c)
+		}
+	}
+}
 
 func TestParseReqImageName(t *testing.T) {
 	preTest()

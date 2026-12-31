@@ -978,7 +978,9 @@ func (rs *Registry) checkAndPutImageResult(sctx *scanContext, id string, result 
 			sum.Author = result.Author
 			sum.Size = result.Size
 			sum.Result = result.Error // this represents the vuln scan error
+			sum.ImageGroupIdentity = nil
 			if result.Error == share.ScanErrorCode_ScanErrNone {
+				sum.ImageGroupIdentity = result.ImageGroupIdentity
 				sum.Status = api.ScanStatusFinished
 			} else if result.Error == share.ScanErrorCode_ScanErrNotSupport {
 				sum.Status = api.ScanStatusFinished

@@ -56,6 +56,7 @@ type ScannedImageSummary struct {
 	Signed              bool
 	Verifiers           []string
 	RunAsRoot           bool
+	ImageGroupIdentity  *share.ImageGroupIdentity
 	EnvVars             map[string]string
 	Labels              map[string]string
 	CriticalVulInfo     map[string]share.CLUSScannedVulInfo // key is vul name
@@ -115,6 +116,11 @@ type AdmContainerInfo struct {
 	SeccompProfileType       *corev1.SeccompProfileType `json:"seccomp_profile"`
 	Sysctls                  []string                   `json:"sysctls"`
 	RunAsNonRoot             bool                       `json:"run_as_non_root"`
+	RunAsGroup               *int64                     `json:"run_as_group,omitempty"`
+	FSGroup                  *int64                     `json:"fs_group,omitempty"`
+	SupplementalGroups       []int64                    `json:"supplemental_groups,omitempty"`
+	StrictSupplementalGroups bool                       `json:"strict_supplemental_groups,omitempty"`
+	Windows                  bool                       `json:"windows,omitempty"`
 }
 
 type JSONAdmContainerInfo struct { // for debugging purpose only
@@ -397,6 +403,12 @@ func getAdmK8sDenyRuleOptions() map[string]*api.RESTAdmissionRuleOption {
 				Ops:      []string{share.CriteriaOpEqual},
 				MatchSrc: api.MatchSrcImage,
 				Values:   boolOps,
+			},
+			share.CriteriaKeyRunsWithGroupIDZero: {
+				Name:     share.CriteriaKeyRunsWithGroupIDZero,
+				Ops:      []string{share.CriteriaOpEqual},
+				MatchSrc: api.MatchSrcBoth,
+				Values:   []string{"true"},
 			},
 			share.CriteriaKeyRunAsPrivileged: {
 				Name:     share.CriteriaKeyRunAsPrivileged,
